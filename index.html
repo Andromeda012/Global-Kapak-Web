@@ -17,6 +17,7 @@
 
   <link rel="stylesheet" href="css/luxury-atelier.css">
   <link rel="stylesheet" href="css/kapak-showcase.css">
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
 </head>
 <body>
 
@@ -122,11 +123,15 @@
       </div>
 
       <div class="kapak-filter-bar" id="kapakFilterBar">
-        <button type="button" class="kapak-tab-btn active" data-cat="all">Tümü (8 Seri)</button>
+        <button type="button" class="kapak-tab-btn active" data-cat="all" id="kapakTabAll">Tümü (9 Seri)</button>
         <button type="button" class="kapak-tab-btn" data-cat="modern">Modern &amp; Düz</button>
         <button type="button" class="kapak-tab-btn" data-cat="klasik">Klasik &amp; Çerçeveli</button>
         <button type="button" class="kapak-tab-btn" data-cat="country">Country &amp; Camlı</button>
         <button type="button" class="kapak-tab-btn" data-cat="derzli">Derzli &amp; Panel</button>
+      </div>
+
+      <div class="catalog-sync-bar" id="catalogSyncBar" style="display:none;">
+        <span class="catalog-sync-pill"><span class="catalog-sync-dot"></span> <span id="catalogSyncText">ERP Canlı Katalog Bağlı</span></span>
       </div>
 
       <div class="kapak-models-grid" id="kapakModelsGrid"></div>
@@ -201,71 +206,385 @@
     </div>
   </section>
 
+  <!-- CANLI 2D / 3D KAPAK & FOLYO STÜDYOSU MODALI -->
+  <div class="kapak-studio-backdrop" id="kapakStudioModal" onclick="if(event.target===this) closeKapakStudio()">
+    <div class="kapak-studio-dialog">
+      <button type="button" class="kapak-studio-close" onclick="closeKapakStudio()" aria-label="Kapat">✕</button>
+      <div class="kapak-studio-grid">
+        <div class="kapak-studio-left">
+          <div class="kapak-studio-tabs" id="studioViewTabs">
+            <button type="button" class="kapak-studio-tab active" data-mode="3d" id="studioTab3d" onclick="switchStudioMode('3d')">🧊 3D 360° &amp; AR</button>
+            <button type="button" class="kapak-studio-tab" data-mode="2d" id="studioTab2d" onclick="switchStudioMode('2d')">🖼️ 2D Fotoğraf</button>
+            <button type="button" class="kapak-studio-tab" data-mode="cad" id="studioTabCad" style="display:none;" onclick="switchStudioMode('cad')">📐 CNC Kesit</button>
+          </div>
+          <div class="kapak-studio-viewport" id="studioViewport"></div>
+          <div id="studioStageHint" style="font-size:11.5px; color:rgba(245,239,235,0.68); text-align:center;">
+            Fare ile sürükleyerek kapağı 360° döndürebilir, tekerlekle profil derinliğini yakınlaştırabilirsiniz.
+          </div>
+        </div>
+        <div class="kapak-studio-right">
+          <div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <span class="door-code-pill" style="position:static;" id="studioModelCode">GK-700</span>
+              <span class="door-series-pill" style="position:static;" id="studioModelSeries">Modern &amp; Düz</span>
+            </div>
+            <h3 id="studioModelTitle" style="font-family:var(--font-editorial); font-size:32px; font-weight:700; line-height:1.15; margin-bottom:8px;">Kapak Modeli</h3>
+            <p id="studioModelDesc" style="font-size:13.5px; line-height:1.65; color:var(--text-muted-warm);"></p>
+          </div>
+
+          <div class="door-meta-tags" id="studioMetaTags" style="margin-bottom:4px;"></div>
+
+          <div style="border-top:1px solid var(--border-light-faint); padding-top:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--text-charcoal);">🎨 Folyo Renk Kartelası Deneme</strong>
+              <button type="button" id="studioResetTintBtn" onclick="resetStudioFoilTint()" style="display:none; background:none; border:none; color:var(--color-terracotta); font-size:11.5px; font-weight:700; cursor:pointer;">↺ Orijinal Doku</button>
+            </div>
+            <div id="studioSelectedFoilLabel" style="font-size:12px; color:var(--text-muted-warm); margin-top:4px;">Varsayılan Renk</div>
+            <div class="kapak-studio-swatches" id="studioSwatchesHost"></div>
+          </div>
+
+          <div style="margin-top:auto; padding-top:14px; border-top:1px solid var(--border-light-faint); display:flex; flex-direction:column; gap:10px;">
+            <a id="studioWaBtn" href="#" target="_blank" rel="noopener" class="btn-editorial-gold" style="width:100%; justify-content:center; padding:13px 18px;">
+              💬 Bu Model &amp; Renk İçin m² Fiyatı İste →
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="js/kapak-catalog-data.js"></script>
   <script>
     (function () {
-      const cat = window.GKM_MEMBRANE_CATALOG;
-      if (!cat) return;
+      const staticCat = window.GKM_MEMBRANE_CATALOG || { DOOR_MODELS: [], FOIL_SWATCHES: [], COMPLEMENTARY_GROUPS: [], buildDoorSvg: () => '' };
+      const ERP_ENDPOINTS = [
+        'https://erp.globalkapakmobilya.com/api/b2c-public?site=kapak&fresh=1',
+        'https://insta-deployment-rho.vercel.app/api/b2c-public?site=kapak&fresh=1'
+      ];
+
+      let activeFilterCat = 'all';
+      let mergedDoors = [];
+      let liveFoils = [];
+      let activeWaNumber = '905050151035';
+      let currentStudioDoor = null;
+      let currentStudioMode = '2d';
+      let currentStudioFoilName = '';
 
       const modelsGrid = document.getElementById('kapakModelsGrid');
       const foilGrid = document.getElementById('foilSwatchesGrid');
       const compGrid = document.getElementById('complementaryGrid');
 
-      function renderModels(filterCat = 'all') {
-        const list = filterCat === 'all'
-          ? cat.DOOR_MODELS
-          : cat.DOOR_MODELS.filter(m => m.category === filterCat);
+      function esc(str) {
+        return String(str ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+      }
 
-        modelsGrid.innerHTML = list.map(m => `
-          <article class="door-card">
-            <div class="door-visual-stage">
-              <span class="door-code-pill">${m.code}</span>
-              <span class="door-series-pill">${m.categoryLabel}</span>
-              ${cat.buildDoorSvg(m.profileType)}
-            </div>
-            <div class="door-body">
-              <h3 class="door-title">${m.name}</h3>
-              <p class="door-desc">${m.desc}</p>
-              <div class="door-meta-tags">
-                <span class="door-meta-tag">${m.thickness}</span>
-                <span class="door-meta-tag">${m.foilSpec}</span>
-                <span class="door-meta-tag">${m.minMax}</span>
+      function mapLiveDoor(d) {
+        return {
+          isLive: true,
+          slug: d.slug || d.id || d.code,
+          code: d.code || d.sku || 'GK',
+          name: (d.title && d.title !== d.code) ? d.title : `${d.code} Membran Kapak`,
+          category: d.series || 'modern',
+          categoryLabel: d.series_label || 'Modern & Düz',
+          thickness: d.thickness_mm || '18 mm E1 MDF',
+          foilSpec: d.foil_spec || '3D Vakum PVC / PET Membran',
+          minMax: d.min_max_mm || 'Özel Ölçü CNC İmalat',
+          fsdModelCode: d.fsd_model_code || '',
+          defaultColor: d.default_color || 'Varsayılan Kartela',
+          defaultColorHex: d.default_color_hex || '#D3C9BD',
+          supportedColors: Array.isArray(d.supported_colors) ? d.supported_colors : [],
+          image2d: d.image_2d_url || '',
+          cadSection: d.cad_section_url || '',
+          model3d: d.model_3d_url || '',
+          modelUsdz: d.model_usdz_url || '',
+          desc: d.description || d.promo_quote || `${d.default_color || ''} varsayılan yüzeyi ve 3D profil geometrisiyle doğrudan fabrikamızda üretilen özel ölçü CNC membran kapak modeli.`,
+          profileType: 'flat'
+        };
+      }
+
+      function mapStaticDoor(m) {
+        return {
+          isLive: false,
+          slug: 'sample-' + String(m.code || '').toLowerCase(),
+          code: m.code,
+          name: m.name,
+          category: m.category || 'modern',
+          categoryLabel: m.categoryLabel || 'Modern & Minimal',
+          thickness: m.thickness || '18 mm E1 MDF',
+          foilSpec: m.foilSpec || '3D Vakum Membran',
+          minMax: m.minMax || 'Özel Ölçü',
+          fsdModelCode: '',
+          defaultColor: 'Saf İpek Beyaz (GK-M01)',
+          defaultColorHex: '#F4F1EA',
+          supportedColors: [],
+          image2d: '',
+          cadSection: '',
+          model3d: '',
+          modelUsdz: '',
+          desc: m.desc || '',
+          profileType: m.profileType || 'flat'
+        };
+      }
+
+      function buildInitialState() {
+        mergedDoors = (staticCat.DOOR_MODELS || []).map(mapStaticDoor);
+        liveFoils = (staticCat.FOIL_SWATCHES || []).map(f => ({
+          code: f.code,
+          name: f.name,
+          series: f.series,
+          finish: f.finish,
+          hex_color: f.color || f.hex_color || '#D3C9BD',
+          roughness: f.finish?.toLowerCase().includes('parlak') ? 0.16 : 0.76
+        }));
+      }
+
+      function renderModels(filterCat = 'all') {
+        activeFilterCat = filterCat;
+        const tabAll = document.getElementById('kapakTabAll');
+        if (tabAll) tabAll.textContent = `Tümü (${mergedDoors.length} Seri)`;
+
+        const list = filterCat === 'all'
+          ? mergedDoors
+          : mergedDoors.filter(m => m.category === filterCat);
+
+        if (!list.length) {
+          modelsGrid.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:42px 20px;color:var(--text-muted-warm);">Bu seride henüz kapak modeli bulunmuyor.</div>`;
+          return;
+        }
+
+        modelsGrid.innerHTML = list.map(m => {
+          const waText = encodeURIComponent(`Merhaba, ${m.code} - ${m.name} (${m.defaultColor}) membran kapak modeli hakkında bilgi ve m2 fiyatı almak istiyorum.`);
+          const hasPhoto = Boolean(m.image2d);
+          const has3d = Boolean(m.model3d);
+          return `
+            <article class="door-card">
+              <div class="door-visual-stage ${hasPhoto ? 'has-real-photo' : ''}" onclick="openKapakStudio('${esc(m.code)}', '${has3d ? '3d' : '2d'}')">
+                <span class="door-code-pill">${esc(m.code)}</span>
+                <span class="door-series-pill">${esc(m.categoryLabel)}</span>
+                ${hasPhoto
+                  ? `<img class="door-photo-img" src="${esc(m.image2d)}" alt="${esc(m.code)} — ${esc(m.name)}" loading="lazy">`
+                  : staticCat.buildDoorSvg(m.profileType)
+                }
+                ${m.isLive ? `<span class="door-live-pill">✦ Canlı Katalog</span>` : ''}
+                ${has3d
+                  ? `<button type="button" class="door-3d-pill" onclick="event.stopPropagation(); openKapakStudio('${esc(m.code)}', '3d')">🧊 3D İncele</button>`
+                  : `<button type="button" class="door-3d-pill" style="opacity:0.86;" onclick="event.stopPropagation(); openKapakStudio('${esc(m.code)}', '2d')">🔍 Detay</button>`
+                }
               </div>
-              <div class="door-foot">
-                <span class="door-status-note">✓ Seri Üretime Hazır</span>
-                <a href="https://wa.me/905050151035?text=${encodeURIComponent('Merhaba, ' + m.code + ' - ' + m.name + ' membran kapak modeli hakkında bilgi ve m2 fiyatı almak istiyorum.')}" target="_blank" style="font-weight:700;color:var(--color-terracotta);">
-                  Fiyat Sor →
-                </a>
+              <div class="door-body">
+                <h3 class="door-title">${esc(m.name)}</h3>
+                <div style="margin-bottom:10px;">
+                  <span class="door-color-chip">
+                    <span class="door-color-dot" style="background:${esc(m.defaultColorHex)};"></span>
+                    ${esc(m.defaultColor)}
+                  </span>
+                </div>
+                <p class="door-desc">${esc(m.desc)}</p>
+                <div class="door-meta-tags">
+                  <span class="door-meta-tag">${esc(m.thickness)}</span>
+                  <span class="door-meta-tag">${esc(m.foilSpec)}</span>
+                  <span class="door-meta-tag">${esc(m.minMax)}</span>
+                  ${m.fsdModelCode ? `<span class="door-meta-tag" style="border-color:rgba(197,160,89,0.5);">FSD: ${esc(m.fsdModelCode)}</span>` : ''}
+                </div>
+                <div class="door-foot">
+                  <span class="door-status-note">${has3d ? '🧊 3D & AR Hazır' : '✓ Seri Üretime Hazır'}</span>
+                  <div style="display:flex; gap:12px; align-items:center;">
+                    ${has3d ? `<button type="button" onclick="openKapakStudio('${esc(m.code)}','3d')" style="background:none;border:none;font-weight:800;color:var(--bg-espresso);cursor:pointer;font-size:12.5px;">3D Aç</button>` : ''}
+                    <a href="https://wa.me/${activeWaNumber}?text=${waText}" target="_blank" rel="noopener" style="font-weight:700;color:var(--color-terracotta);">
+                      Fiyat Sor →
+                    </a>
+                  </div>
+                </div>
               </div>
-            </div>
-          </article>
-        `).join('');
+            </article>
+          `;
+        }).join('');
       }
 
       function renderFoils() {
-        foilGrid.innerHTML = cat.FOIL_SWATCHES.map(f => `
-          <div class="foil-card">
-            <div class="foil-swatch" style="background:${f.color};">
-              <span class="foil-code-badge">${f.code}</span>
-              <span class="foil-finish-badge">${f.finish}</span>
+        foilGrid.innerHTML = liveFoils.map(f => `
+          <div class="foil-card" style="cursor:pointer;" onclick="openFoilPreviewOn3dDoor('${esc(f.code)}')" title="3D kapak üzerinde bu folyoyu dene">
+            <div class="foil-swatch" style="background:${esc(f.hex_color || f.color || '#D3C9BD')};">
+              <span class="foil-code-badge">${esc(f.code)}</span>
+              <span class="foil-finish-badge">${esc(f.finish || 'Mat PET')}</span>
             </div>
             <div class="foil-info">
-              <strong>${f.name}</strong>
-              <span>${f.series}</span>
+              <strong>${esc(f.name)}</strong>
+              <span>${esc(f.series || f.finish || 'Membran Folyo')}</span>
             </div>
           </div>
         `).join('');
       }
 
       function renderComplementary() {
-        compGrid.innerHTML = cat.COMPLEMENTARY_GROUPS.map(g => `
+        compGrid.innerHTML = (staticCat.COMPLEMENTARY_GROUPS || []).map(g => `
           <div class="comp-card">
             <div class="comp-icon">${g.icon}</div>
-            <h3>${g.title}</h3>
-            <p>${g.desc}</p>
+            <h3>${esc(g.title)}</h3>
+            <p>${esc(g.desc)}</p>
           </div>
         `).join('');
       }
+
+      function hexToLinearRgba(hex) {
+        const clean = String(hex || '#D3C9BD').replace('#', '');
+        const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean.padEnd(6, '0');
+        const r = parseInt(full.slice(0, 2), 16) / 255;
+        const g = parseInt(full.slice(2, 4), 16) / 255;
+        const b = parseInt(full.slice(4, 6), 16) / 255;
+        const toLin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        return [toLin(r), toLin(g), toLin(b), 1];
+      }
+
+      function updateStudioWaLink() {
+        const waBtn = document.getElementById('studioWaBtn');
+        if (!waBtn || !currentStudioDoor) return;
+        const foilPart = currentStudioFoilName || currentStudioDoor.defaultColor;
+        const msg = encodeURIComponent(`Merhaba Global Kapak, ${currentStudioDoor.code} (${currentStudioDoor.name}) kapak modeli ve "${foilPart}" folyo rengi için m² fiyat teklifi almak istiyorum.`);
+        waBtn.href = `https://wa.me/${activeWaNumber}?text=${msg}`;
+      }
+
+      function renderStudioViewport() {
+        const vp = document.getElementById('studioViewport');
+        const hint = document.getElementById('studioStageHint');
+        if (!vp || !currentStudioDoor) return;
+
+        document.querySelectorAll('#studioViewTabs .kapak-studio-tab').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.mode === currentStudioMode);
+        });
+
+        if (currentStudioMode === '3d' && currentStudioDoor.model3d) {
+          vp.innerHTML = `<model-viewer id="kapakLiveModelViewer" src="${esc(currentStudioDoor.model3d)}" ${currentStudioDoor.modelUsdz ? `ios-src="${esc(currentStudioDoor.modelUsdz)}"` : ''} ${currentStudioDoor.image2d ? `poster="${esc(currentStudioDoor.image2d)}"` : ''} camera-controls auto-rotate ar ar-modes="webxr scene-viewer quick-look" shadow-intensity="1" exposure="1.08" alt="${esc(currentStudioDoor.code)} 3D Kapak"></model-viewer>`;
+          if (hint) hint.textContent = 'Fare ile sürükleyerek kapağı 360° döndürebilir, sağdaki folyo kartelasından renk deneyebilirsiniz.';
+        } else if (currentStudioMode === 'cad' && currentStudioDoor.cadSection) {
+          vp.innerHTML = `<img src="${esc(currentStudioDoor.cadSection)}" alt="${esc(currentStudioDoor.code)} CNC Profil Kesit">`;
+          if (hint) hint.textContent = 'CNC bıçak profil kesit ve teknik ölçü diyagramı.';
+        } else if (currentStudioDoor.image2d) {
+          vp.innerHTML = `<img src="${esc(currentStudioDoor.image2d)}" alt="${esc(currentStudioDoor.code)} 2D Fotoğraf">`;
+          if (hint) hint.textContent = currentStudioDoor.model3d ? '360° döndürerek incelemek için yukarıdan "🧊 3D 360° & AR" sekmesine geçebilirsiniz.' : '2D yüksek çözünürlüklü stüdyo kapak görünümü.';
+        } else {
+          vp.innerHTML = `<div style="transform:scale(1.65);">${staticCat.buildDoorSvg(currentStudioDoor.profileType)}</div>`;
+          if (hint) hint.textContent = 'Seri profil şeması önizlemesi — 3D model eklendiğinde bu alanda 360° inceleme aktifleşir.';
+        }
+      }
+
+      window.switchStudioMode = function (mode) {
+        currentStudioMode = mode;
+        renderStudioViewport();
+      };
+
+      window.applyStudioFoilSwatch = function (code) {
+        const foil = liveFoils.find(f => String(f.code).toUpperCase() === String(code).toUpperCase());
+        if (!foil) return;
+        currentStudioFoilName = `${foil.name} (${foil.code})`;
+        const lbl = document.getElementById('studioSelectedFoilLabel');
+        if (lbl) lbl.innerHTML = `Seçili Folyo: <strong>${esc(currentStudioFoilName)}</strong> · ${esc(foil.finish || '')}`;
+        const resetBtn = document.getElementById('studioResetTintBtn');
+        if (resetBtn && currentStudioDoor?.model3d) resetBtn.style.display = 'inline';
+
+        document.querySelectorAll('#studioSwatchesHost .studio-foil-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.code === foil.code);
+        });
+
+        const mv = document.getElementById('kapakLiveModelViewer');
+        if (mv && mv.model && Array.isArray(mv.model.materials)) {
+          const rgba = hexToLinearRgba(foil.hex_color);
+          const rough = Number.isFinite(Number(foil.roughness)) ? Number(foil.roughness) : 0.74;
+          mv.model.materials.forEach(mat => {
+            try {
+              if (mat.pbrMetallicRoughness) {
+                mat.pbrMetallicRoughness.setBaseColorFactor(rgba);
+                mat.pbrMetallicRoughness.setRoughnessFactor(rough);
+              }
+            } catch (_) {}
+          });
+        }
+        updateStudioWaLink();
+      };
+
+      window.resetStudioFoilTint = function () {
+        if (!currentStudioDoor) return;
+        currentStudioFoilName = currentStudioDoor.defaultColor;
+        const lbl = document.getElementById('studioSelectedFoilLabel');
+        if (lbl) lbl.textContent = `Varsayılan Renk: ${currentStudioDoor.defaultColor}`;
+        const resetBtn = document.getElementById('studioResetTintBtn');
+        if (resetBtn) resetBtn.style.display = 'none';
+        document.querySelectorAll('#studioSwatchesHost .studio-foil-btn').forEach(b => b.classList.remove('active'));
+        if (currentStudioMode === '3d') renderStudioViewport();
+        updateStudioWaLink();
+      };
+
+      window.openKapakStudio = function (code, preferredMode = '3d', preselectFoilCode = '') {
+        const door = mergedDoors.find(d => String(d.code).toUpperCase() === String(code).toUpperCase());
+        if (!door) return;
+        currentStudioDoor = door;
+        currentStudioFoilName = door.defaultColor;
+        currentStudioMode = (preferredMode === '3d' && door.model3d) ? '3d' : '2d';
+
+        document.getElementById('studioModelCode').textContent = door.code;
+        document.getElementById('studioModelSeries').textContent = door.categoryLabel;
+        document.getElementById('studioModelTitle').textContent = door.name;
+        document.getElementById('studioModelDesc').textContent = door.desc;
+
+        const tab3d = document.getElementById('studioTab3d');
+        const tabCad = document.getElementById('studioTabCad');
+        if (tab3d) tab3d.style.display = door.model3d ? 'inline-flex' : 'none';
+        if (tabCad) tabCad.style.display = door.cadSection ? 'inline-flex' : 'none';
+
+        const metaHost = document.getElementById('studioMetaTags');
+        if (metaHost) {
+          const tags = [door.thickness, door.foilSpec, door.minMax];
+          if (door.fsdModelCode) tags.push(`FSD: ${door.fsdModelCode}`);
+          metaHost.innerHTML = tags.filter(Boolean).map(t => `<span class="door-meta-tag">${esc(t)}</span>`).join('');
+        }
+
+        const lbl = document.getElementById('studioSelectedFoilLabel');
+        if (lbl) lbl.innerHTML = `Varsayılan Renk: <strong>${esc(door.defaultColor)}</strong>`;
+        const resetBtn = document.getElementById('studioResetTintBtn');
+        if (resetBtn) resetBtn.style.display = 'none';
+
+        const swHost = document.getElementById('studioSwatchesHost');
+        if (swHost) {
+          swHost.innerHTML = liveFoils.map(f => `
+            <button type="button" class="studio-foil-btn" data-code="${esc(f.code)}" onclick="applyStudioFoilSwatch('${esc(f.code)}')">
+              <span class="door-color-dot" style="background:${esc(f.hex_color)};"></span>
+              <span>${esc(f.name)}</span>
+            </button>
+          `).join('');
+        }
+
+        renderStudioViewport();
+        updateStudioWaLink();
+        document.getElementById('kapakStudioModal')?.classList.add('open');
+        document.body.style.overflow = 'hidden';
+
+        if (preselectFoilCode) {
+          const mv = document.getElementById('kapakLiveModelViewer');
+          if (mv) {
+            mv.addEventListener('load', () => window.applyStudioFoilSwatch(preselectFoilCode), { once: true });
+          } else {
+            window.applyStudioFoilSwatch(preselectFoilCode);
+          }
+        }
+      };
+
+      window.openFoilPreviewOn3dDoor = function (foilCode) {
+        const first3d = mergedDoors.find(d => d.model3d) || mergedDoors[0];
+        if (first3d) {
+          window.openKapakStudio(first3d.code, first3d.model3d ? '3d' : '2d', foilCode);
+        }
+      };
+
+      window.closeKapakStudio = function () {
+        document.getElementById('kapakStudioModal')?.classList.remove('open');
+        document.body.style.overflow = '';
+        const vp = document.getElementById('studioViewport');
+        if (vp) vp.innerHTML = '';
+      };
+
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') window.closeKapakStudio();
+      });
 
       document.querySelectorAll('#kapakFilterBar .kapak-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -275,9 +594,57 @@
         });
       });
 
+      async function hydrateFromLiveErp() {
+        for (const ep of ERP_ENDPOINTS) {
+          try {
+            const res = await fetch(ep, { cache: 'no-cache' });
+            if (!res.ok) continue;
+            const json = await res.json();
+            if (!json || !json.ok) continue;
+
+            if (json.brand?.whatsapp) {
+              const digits = String(json.brand.whatsapp).replace(/\D/g, '');
+              if (digits.length >= 10) activeWaNumber = digits.startsWith('90') ? digits : ('90' + digits.replace(/^0/, ''));
+            }
+
+            if (Array.isArray(json.foils) && json.foils.length) {
+              liveFoils = json.foils.map(f => ({
+                code: f.code,
+                name: f.name,
+                series: f.series || f.finish || 'Mat / Soft-Touch',
+                finish: f.finish || 'Mat PET',
+                hex_color: f.hex_color || f.color || '#D3C9BD',
+                roughness: Number.isFinite(Number(f.roughness)) ? Number(f.roughness) : 0.75
+              }));
+              renderFoils();
+            }
+
+            const liveDoors = Array.isArray(json.doors) ? json.doors.map(mapLiveDoor) : [];
+            if (liveDoors.length) {
+              const liveCodes = new Set(liveDoors.map(d => String(d.code).toUpperCase()));
+              const sampleRemainder = (staticCat.DOOR_MODELS || [])
+                .filter(m => !liveCodes.has(String(m.code).toUpperCase()))
+                .map(mapStaticDoor);
+              mergedDoors = [...liveDoors, ...sampleRemainder];
+              renderModels(activeFilterCat);
+
+              const syncBar = document.getElementById('catalogSyncBar');
+              const syncText = document.getElementById('catalogSyncText');
+              if (syncBar && syncText) {
+                syncText.textContent = `ERP Modül 7 Canlı Senkron · ${liveDoors.length} Canlı 3D Kapak Modeli + ${sampleRemainder.length} Önizleme Serisi`;
+                syncBar.style.display = 'flex';
+              }
+            }
+            return;
+          } catch (_) {}
+        }
+      }
+
+      buildInitialState();
       renderModels('all');
       renderFoils();
       renderComplementary();
+      hydrateFromLiveErp();
     })();
 
     window.addEventListener('scroll', () => {
