@@ -181,43 +181,58 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  cursor: pointer;
   transition: transform var(--trans-base), box-shadow var(--trans-base), border-color var(--trans-base);
 }
 
 .door-card:hover {
   transform: translateY(-6px);
   box-shadow: var(--shadow-ambient-warm);
-  border-color: rgba(197, 160, 89, 0.55);
+  border-color: rgba(197, 160, 89, 0.65);
 }
 
 .door-visual-stage {
   position: relative;
-  height: 252px;
-  padding: 46px 20px 20px;
-  background: linear-gradient(180deg, #F5EFE6 0%, #EFE6D8 100%);
+  aspect-ratio: 4 / 5;
+  padding: 20px;
+  background: #F4F1EC;
   display: flex;
   align-items: center;
   justify-content: center;
   border-bottom: 1px solid var(--border-light-faint);
-  cursor: pointer;
   overflow: hidden;
 }
 
 .door-visual-stage.has-real-photo {
-  padding: 0;
-  background: #F4EFE6;
+  padding: 12px;
+  background: #ECEAE6;
 }
 
 .door-photo-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
-  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .door-card:hover .door-photo-img {
-  transform: scale(1.045);
+  transform: scale(1.035);
+}
+
+.door-minimal-foot {
+  padding: 16px 14px;
+  text-align: center;
+  background: #fff;
+}
+
+.door-minimal-code {
+  font-family: var(--font-editorial);
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: var(--text-charcoal);
+  line-height: 1.2;
 }
 
 .door-live-pill {

@@ -353,48 +353,18 @@
         }
 
         modelsGrid.innerHTML = list.map(m => {
-          const waText = encodeURIComponent(`Merhaba, ${m.code} - ${m.name} (${m.defaultColor}) membran kapak modeli hakkında bilgi ve m2 fiyatı almak istiyorum.`);
           const hasPhoto = Boolean(m.image2d);
           const has3d = Boolean(m.model3d);
           return `
-            <article class="door-card">
-              <div class="door-visual-stage ${hasPhoto ? 'has-real-photo' : ''}" onclick="openKapakStudio('${esc(m.code)}', '${has3d ? '3d' : '2d'}')">
-                <span class="door-code-pill">${esc(m.code)}</span>
-                <span class="door-series-pill">${esc(m.categoryLabel)}</span>
+            <article class="door-card" onclick="openKapakStudio('${esc(m.code)}', '${has3d ? '3d' : '2d'}')" role="button" tabindex="0" aria-label="${esc(m.code)} detaylarını aç" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openKapakStudio('${esc(m.code)}','${has3d ? '3d' : '2d'}');}">
+              <div class="door-visual-stage ${hasPhoto ? 'has-real-photo' : ''}">
                 ${hasPhoto
-                  ? `<img class="door-photo-img" src="${esc(m.image2d)}" alt="${esc(m.code)} — ${esc(m.name)}" loading="lazy">`
+                  ? `<img class="door-photo-img" src="${esc(m.image2d)}" alt="${esc(m.code)}" loading="lazy">`
                   : staticCat.buildDoorSvg(m.profileType)
                 }
-                ${m.isLive ? `<span class="door-live-pill">✦ Canlı Katalog</span>` : ''}
-                ${has3d
-                  ? `<button type="button" class="door-3d-pill" onclick="event.stopPropagation(); openKapakStudio('${esc(m.code)}', '3d')">🧊 3D İncele</button>`
-                  : `<button type="button" class="door-3d-pill" style="opacity:0.86;" onclick="event.stopPropagation(); openKapakStudio('${esc(m.code)}', '2d')">🔍 Detay</button>`
-                }
               </div>
-              <div class="door-body">
-                <h3 class="door-title">${esc(m.name)}</h3>
-                <div style="margin-bottom:10px;">
-                  <span class="door-color-chip">
-                    <span class="door-color-dot" style="background:${esc(m.defaultColorHex)};"></span>
-                    ${esc(m.defaultColor)}
-                  </span>
-                </div>
-                <p class="door-desc">${esc(m.desc)}</p>
-                <div class="door-meta-tags">
-                  <span class="door-meta-tag">${esc(m.thickness)}</span>
-                  <span class="door-meta-tag">${esc(m.foilSpec)}</span>
-                  <span class="door-meta-tag">${esc(m.minMax)}</span>
-                  ${m.fsdModelCode ? `<span class="door-meta-tag" style="border-color:rgba(197,160,89,0.5);">FSD: ${esc(m.fsdModelCode)}</span>` : ''}
-                </div>
-                <div class="door-foot">
-                  <span class="door-status-note">${has3d ? '🧊 3D & AR Hazır' : '✓ Seri Üretime Hazır'}</span>
-                  <div style="display:flex; gap:12px; align-items:center;">
-                    ${has3d ? `<button type="button" onclick="openKapakStudio('${esc(m.code)}','3d')" style="background:none;border:none;font-weight:800;color:var(--bg-espresso);cursor:pointer;font-size:12.5px;">3D Aç</button>` : ''}
-                    <a href="https://wa.me/${activeWaNumber}?text=${waText}" target="_blank" rel="noopener" style="font-weight:700;color:var(--color-terracotta);">
-                      Fiyat Sor →
-                    </a>
-                  </div>
-                </div>
+              <div class="door-minimal-foot">
+                <div class="door-minimal-code">${esc(m.code)}</div>
               </div>
             </article>
           `;
