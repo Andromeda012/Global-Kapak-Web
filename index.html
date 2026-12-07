@@ -444,6 +444,15 @@
         waBtn.href = `https://wa.me/${activeWaNumber}?text=${msg}`;
       }
 
+      function toCorsSafe3dUrl(url) {
+        const raw = String(url || '').trim();
+        if (!raw) return '';
+        if (raw.startsWith('https://cdn.globalkapakmobilya.com/')) {
+          return 'https://erp.globalkapakmobilya.com/r2/' + raw.slice('https://cdn.globalkapakmobilya.com/'.length);
+        }
+        return raw;
+      }
+
       function renderStudioViewport() {
         const vp = document.getElementById('studioViewport');
         const hint = document.getElementById('studioStageHint');
@@ -454,7 +463,9 @@
         });
 
         if (currentStudioMode === '3d' && currentStudioDoor.model3d) {
-          vp.innerHTML = `<model-viewer id="kapakLiveModelViewer" src="${esc(currentStudioDoor.model3d)}" ${currentStudioDoor.modelUsdz ? `ios-src="${esc(currentStudioDoor.modelUsdz)}"` : ''} ${currentStudioDoor.image2d ? `poster="${esc(currentStudioDoor.image2d)}"` : ''} camera-controls auto-rotate ar ar-modes="webxr scene-viewer quick-look" shadow-intensity="1" exposure="1.08" alt="${esc(currentStudioDoor.code)} 3D Kapak"></model-viewer>`;
+          const glbSrc = toCorsSafe3dUrl(currentStudioDoor.model3d);
+          const usdzSrc = currentStudioDoor.modelUsdz ? toCorsSafe3dUrl(currentStudioDoor.modelUsdz) : '';
+          vp.innerHTML = `<model-viewer id="kapakLiveModelViewer" src="${esc(glbSrc)}" ${usdzSrc ? `ios-src="${esc(usdzSrc)}"` : ''} ${currentStudioDoor.image2d ? `poster="${esc(currentStudioDoor.image2d)}"` : ''} camera-controls auto-rotate ar ar-modes="webxr scene-viewer quick-look" shadow-intensity="1" exposure="1.08" alt="${esc(currentStudioDoor.code)} 3D Kapak"></model-viewer>`;
           if (hint) hint.textContent = 'Fare ile sürükleyerek kapağı 360° döndürebilir, sağdaki folyo kartelasından renk deneyebilirsiniz.';
         } else if (currentStudioMode === 'cad' && currentStudioDoor.cadSection) {
           vp.innerHTML = `<img src="${esc(currentStudioDoor.cadSection)}" alt="${esc(currentStudioDoor.code)} CNC Profil Kesit">`;
